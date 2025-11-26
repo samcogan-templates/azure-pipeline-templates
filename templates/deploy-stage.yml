@@ -1,0 +1,96 @@
+# Deployment Stage Template
+# Reusable template for deploying applications to different environments
+
+parameters:
+  - name: environment
+    type: string
+  - name: serviceConnection
+    type: string
+  - name: deploymentType
+    type: string
+    default: 'container'
+    values:
+      - container
+      - webapp
+      - function
+      - kubernetes
+  - name: resourceName
+    type: string
+  - name: imageName
+    type: string
+    default: ''
+  - name: imageTag
+    type: string
+    default: 'latest'
+  - name: requiresApproval
+    type: boolean
+    default: true
+
+stages:
+  - stage: Deploy_${{ parameters.environment }}
+    displayName: 'Deploy to ${{ parameters.environment }}'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - deployment: Deploy
+        displayName: 'Deploy Application'
+        environment: ${{ parameters.environment }}
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: drop
+                  displayName: 'Download Build Artifacts'
+                
+                # Container Deployment
+                - ${{ if eq(parameters.deploymentType, 'container') }}:
+                  - task: AzureWebAppContainer@1
+                    displayName: 'Deploy Container to Azure App Service'
+                    inputs:
+                      azureSubscription: '${{ parameters.serviceConnection }}'
+                      appName: '${{ parameters.resourceName }}'
+                      containers: '${{ parameters.imageName }}:${{ parameters.imageTag }}'
+                
+                # Web App Deployment
+                - ${{ if eq(parameters.deploymentType, 'webapp') }}:
+                  - task: AzureWebApp@1
+                    displayName: 'Deploy to Azure Web App'
+                    inputs:
+                      azureSubscription: '${{ parameters.serviceConnection }}'
+                      appType: 'webApp'
+                      appName: '${{ parameters.resourceName }}'
+                      package: '$(Pipeline.Workspace)/drop/**/*.zip'
+                
+                # Function App Deployment
+                - ${{ if eq(parameters.deploymentType, 'function') }}:
+                  - task: AzureFunctionApp@1
+                    displayName: 'Deploy to Azure Function App'
+                    inputs:
+                      azureSubscription: '${{ parameters.serviceConnection }}'
+                      appType: 'functionApp'
+                      appName: '${{ parameters.resourceName }}'
+                      package: '$(Pipeline.Workspace)/drop/**/*.zip'
+                
+                # Kubernetes Deployment
+                - ${{ if eq(parameters.deploymentType, 'kubernetes') }}:
+                  - task: KubernetesManifest@0
+                    displayName: 'Deploy to Kubernetes'
+                    inputs:
+                      action: 'deploy'
+                      kubernetesServiceConnection: '${{ parameters.serviceConnection }}'
+                      manifests: |
+                        $(Pipeline.Workspace)/manifests/*.yml
+                      containers: '${{ parameters.imageName }}:${{ parameters.imageTag }}'
+                
+                - task: Bash@3
+                  displayName: 'Deployment Summary'
+                  inputs:
+                    targetType: 'inline'
+                    script: |
+                      echo "Deployment completed successfully"
+                      echo "Environment: ${{ parameters.environment }}"
+                      echo "Resource: ${{ parameters.resourceName }}"
+                      echo "Deployment Type: ${{ parameters.deploymentType }}"

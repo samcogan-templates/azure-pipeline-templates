@@ -1,0 +1,53 @@
+# Container Build Template
+# Reusable template for building and pushing container images
+
+parameters:
+  - name: dockerfilePath
+    type: string
+    default: 'Dockerfile'
+  - name: imageName
+    type: string
+  - name: imageTag
+    type: string
+    default: '$(Build.BuildId)'
+  - name: containerRegistry
+    type: string
+  - name: buildContext
+    type: string
+    default: '.'
+
+jobs:
+  - job: ContainerBuild
+    displayName: 'Build Container Image'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+      - task: Docker@2
+        displayName: 'Build Docker Image'
+        inputs:
+          command: 'build'
+          repository: '${{ parameters.imageName }}'
+          dockerfile: '${{ parameters.dockerfilePath }}'
+          buildContext: '${{ parameters.buildContext }}'
+          tags: |
+            ${{ parameters.imageTag }}
+            latest
+      
+      - task: Docker@2
+        displayName: 'Push Docker Image'
+        inputs:
+          command: 'push'
+          repository: '${{ parameters.imageName }}'
+          containerRegistry: '${{ parameters.containerRegistry }}'
+          tags: |
+            ${{ parameters.imageTag }}
+            latest
+      
+      - task: Bash@3
+        displayName: 'Output Image Details'
+        inputs:
+          targetType: 'inline'
+          script: |
+            echo "Image Name: ${{ parameters.imageName }}"
+            echo "Image Tag: ${{ parameters.imageTag }}"
+            echo "Container built and pushed successfully"

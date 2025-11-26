@@ -1,0 +1,143 @@
+# Code Build Template
+# Reusable template for building applications
+
+parameters:
+  - name: buildTool
+    type: string
+    default: 'dotnet'
+    values:
+      - dotnet
+      - maven
+      - gradle
+      - npm
+      - python
+  - name: buildConfiguration
+    type: string
+    default: 'Release'
+  - name: projectPath
+    type: string
+    default: '.'
+  - name: runTests
+    type: boolean
+    default: true
+  - name: publishArtifacts
+    type: boolean
+    default: true
+
+jobs:
+  - job: CodeBuild
+    displayName: 'Build Application'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+      # .NET Build
+      - ${{ if eq(parameters.buildTool, 'dotnet') }}:
+        - task: UseDotNet@2
+          displayName: 'Install .NET SDK'
+          inputs:
+            version: '8.x'
+        
+        - task: DotNetCoreCLI@2
+          displayName: 'Restore Dependencies'
+          inputs:
+            command: 'restore'
+            projects: '${{ parameters.projectPath }}/**/*.csproj'
+        
+        - task: DotNetCoreCLI@2
+          displayName: 'Build Project'
+          inputs:
+            command: 'build'
+            projects: '${{ parameters.projectPath }}/**/*.csproj'
+            arguments: '--configuration ${{ parameters.buildConfiguration }} --no-restore'
+        
+        - ${{ if eq(parameters.runTests, true) }}:
+          - task: DotNetCoreCLI@2
+            displayName: 'Run Tests'
+            inputs:
+              command: 'test'
+              projects: '${{ parameters.projectPath }}/**/*Tests.csproj'
+              arguments: '--configuration ${{ parameters.buildConfiguration }} --no-build --collect:"XPlat Code Coverage"'
+        
+        - ${{ if eq(parameters.publishArtifacts, true) }}:
+          - task: DotNetCoreCLI@2
+            displayName: 'Publish Application'
+            inputs:
+              command: 'publish'
+              publishWebProjects: false
+              projects: '${{ parameters.projectPath }}/**/*.csproj'
+              arguments: '--configuration ${{ parameters.buildConfiguration }} --output $(Build.ArtifactStagingDirectory)'
+              zipAfterPublish: true
+      
+      # Maven Build
+      - ${{ if eq(parameters.buildTool, 'maven') }}:
+        - task: Maven@3
+          displayName: 'Maven Build'
+          inputs:
+            mavenPomFile: '${{ parameters.projectPath }}/pom.xml'
+            goals: 'clean package'
+            options: '-DskipTests=${{ not(parameters.runTests) }}'
+      
+      # Gradle Build
+      - ${{ if eq(parameters.buildTool, 'gradle') }}:
+        - task: Gradle@2
+          displayName: 'Gradle Build'
+          inputs:
+            workingDirectory: '${{ parameters.projectPath }}'
+            gradleWrapperFile: 'gradlew'
+            tasks: 'build'
+            options: '${{ if eq(parameters.runTests, false) }}-x test${{ else }}${{ end }}'
+      
+      # NPM Build
+      - ${{ if eq(parameters.buildTool, 'npm') }}:
+        - task: NodeTool@0
+          displayName: 'Install Node.js'
+          inputs:
+            versionSpec: '18.x'
+        
+        - task: Npm@1
+          displayName: 'npm install'
+          inputs:
+            command: 'install'
+            workingDir: '${{ parameters.projectPath }}'
+        
+        - task: Npm@1
+          displayName: 'npm build'
+          inputs:
+            command: 'custom'
+            customCommand: 'run build'
+            workingDir: '${{ parameters.projectPath }}'
+        
+        - ${{ if eq(parameters.runTests, true) }}:
+          - task: Npm@1
+            displayName: 'npm test'
+            inputs:
+              command: 'custom'
+              customCommand: 'run test'
+              workingDir: '${{ parameters.projectPath }}'
+      
+      # Python Build
+      - ${{ if eq(parameters.buildTool, 'python') }}:
+        - task: UsePythonVersion@0
+          displayName: 'Use Python 3.11'
+          inputs:
+            versionSpec: '3.11'
+        
+        - script: |
+            python -m pip install --upgrade pip
+            pip install -r requirements.txt
+          displayName: 'Install Dependencies'
+          workingDirectory: '${{ parameters.projectPath }}'
+        
+        - ${{ if eq(parameters.runTests, true) }}:
+          - script: |
+              pip install pytest pytest-cov
+              pytest --cov=. --cov-report=xml
+            displayName: 'Run Tests'
+            workingDirectory: '${{ parameters.projectPath }}'
+      
+      - ${{ if eq(parameters.publishArtifacts, true) }}:
+        - task: PublishBuildArtifacts@1
+          displayName: 'Publish Build Artifacts'
+          inputs:
+            PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+            ArtifactName: 'drop'

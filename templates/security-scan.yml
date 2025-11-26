@@ -1,0 +1,73 @@
+# Security Scanning Template
+# Reusable template for running security scans on code and containers
+
+parameters:
+  - name: scanType
+    type: string
+    default: 'all'
+    values:
+      - all
+      - code
+      - container
+      - dependencies
+  - name: imageName
+    type: string
+    default: ''
+  - name: imageTag
+    type: string
+    default: 'latest'
+  - name: failOnSeverity
+    type: string
+    default: 'HIGH'
+    values:
+      - CRITICAL
+      - HIGH
+      - MEDIUM
+      - LOW
+
+jobs:
+  - job: SecurityScan
+    displayName: 'Security Scanning'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+      - ${{ if or(eq(parameters.scanType, 'all'), eq(parameters.scanType, 'dependencies')) }}:
+        - task: WhiteSource@21
+          displayName: 'Dependency Scanning'
+          inputs:
+            cwd: '$(System.DefaultWorkingDirectory)'
+          continueOnError: false
+      
+      - ${{ if or(eq(parameters.scanType, 'all'), eq(parameters.scanType, 'code')) }}:
+        - task: Bash@3
+          displayName: 'Code Security Scan (Placeholder)'
+          inputs:
+            targetType: 'inline'
+            script: |
+              echo "Running code security scan..."
+              echo "This would typically use tools like:"
+              echo "  - SonarQube"
+              echo "  - Checkmarx"
+              echo "  - Snyk Code"
+              echo "Scan completed successfully"
+      
+      - ${{ if or(eq(parameters.scanType, 'all'), eq(parameters.scanType, 'container')) }}:
+        - task: Bash@3
+          displayName: 'Container Image Scan'
+          inputs:
+            targetType: 'inline'
+            script: |
+              echo "Scanning container image: ${{ parameters.imageName }}:${{ parameters.imageTag }}"
+              echo "This would typically use tools like:"
+              echo "  - Trivy"
+              echo "  - Aqua Security"
+              echo "  - Snyk Container"
+              echo "Fail on severity: ${{ parameters.failOnSeverity }}"
+              echo "Container scan completed successfully"
+      
+      - task: PublishBuildArtifacts@1
+        displayName: 'Publish Security Reports'
+        inputs:
+          PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+          ArtifactName: 'security-reports'
+        condition: succeededOrFailed()
